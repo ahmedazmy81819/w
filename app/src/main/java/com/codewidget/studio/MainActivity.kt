@@ -1,5 +1,9 @@
 package com.codewidget.studio
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,6 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.codewidget.studio.data.RenderStore
+import com.codewidget.studio.update.UpdateManager
+import com.codewidget.studio.update.UpdateScheduler
+import com.codewidget.studio.update.UpdateState
+import com.codewidget.studio.update.UpdateStatus
 import com.codewidget.studio.widget.RefreshScheduler
 import com.codewidget.studio.widget.WidgetManager
 import kotlinx.coroutines.delay
@@ -74,6 +83,15 @@ private fun readStatus(context: android.content.Context): ProtoStatus {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        if (intent?.getBooleanExtra(UpdateManager.EXTRA_INSTALL_UPDATE, false) == true) {
+            installUpdate(this)
+        }
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -90,6 +108,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun installUpdate(context: Context) {
+    val intent = UpdateManager.installIntent(context)
+    if (intent == null) {
+        UpdateScheduler.checkNow(context)
+        return
+    }
+    runCatching {
+        if (!UpdateManager.canInstallPackages(context)) {
+            context.startActivity(UpdateManager.unknownSourcesIntent(context))
+        } else {
+            context.startActivity(intent)
+        }
+    }
+}
+
 @Composable
 private fun StatusScreen() {
     val context = LocalContext.current
@@ -99,6 +132,16 @@ private fun StatusScreen() {
             value = readStatus(context)
             delay(1000)
         }
+    }
+    val update by produceState(initialValue = UpdateManager.status(context)) {
+        while (true) {
+            value = UpdateManager.status(context)
+            delay(1000)
+        }
+    }
+    LaunchedEffect(Unit) {
+        UpdateScheduler.ensurePeriodic(context)
+        UpdateScheduler.checkNow(context)
     }
 
     Column(
@@ -129,6 +172,7 @@ private fun StatusScreen() {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Test state", color = TextMuted, fontSize = 12.sp)
+            StatusRow("App version", "${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})")
             StatusRow("Widgets on home screen", status.widgetCount.toString())
             StatusRow("Render attempts", status.attempts.toString())
             StatusRow("Last good render", "#${status.lastGoodId}")
@@ -143,6 +187,8 @@ private fun StatusScreen() {
                 valueColor = if (status.lastError == null) Success else ErrorColor,
             )
         }
+
+        UpdateCard(update, context)
 
         Button(
             onClick = { RefreshScheduler.enqueueRender(context) },
@@ -208,6 +254,50 @@ private fun StatusScreen() {
                 fontSize = 12.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun UpdateCard(update: UpdateStatus, context: Context) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("App update", color = TextMuted, fontSize = 12.sp)
+        StatusRow(
+            "Update status",
+            update.message,
+            valueColor = when (update.state) {
+                UpdateState.READY -> Success
+                UpdateState.ERROR -> ErrorColor
+                else -> TextMain
+            },
+        )
+        if (update.state == UpdateState.READY) {
+            Button(
+                onClick = { installUpdate(context) },
+                colors = ButtonDefaults.buttonColors(containerColor = Success, contentColor = Bg),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Install update ${update.versionName}", fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Button(
+                onClick = { UpdateScheduler.checkNow(context) },
+                colors = ButtonDefaults.buttonColors(containerColor = Surface, contentColor = Primary),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Check for updates")
+            }
+        }
+        Text(
+            "The app checks GitHub every 15 minutes and when you open it. A new update is downloaded automatically. Android asks you to confirm the install.",
+            color = TextMuted,
+            fontSize = 12.sp,
+        )
     }
 }
 

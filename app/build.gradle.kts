@@ -18,8 +18,8 @@ android {
         applicationId = "com.codewidget.studio"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.0-phase0.1"
+        versionCode = 3
+        versionName = "0.1.0-phase0.2"
     }
 
     buildTypes {
@@ -38,6 +38,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -54,6 +55,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
