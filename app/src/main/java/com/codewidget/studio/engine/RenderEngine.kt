@@ -126,7 +126,8 @@ object RenderEngine {
                 heightPx,
                 densityDpi,
                 imageReader.surface,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC,
             )
 
             val themedContext = ContextWrapper(context)
