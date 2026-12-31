@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cws_background">#0D1117</color>
+    <color name="cws_surface">#161B22</color>
+    <color name="cws_primary">#58A6FF</color>
+    <color name="cws_text">#F0F6FC</color>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CodeWidget Studio</string>
+    <string name="widget_label">CodeWidget Phase 0</string>
+    <string name="widget_description">Phase 0 prototype widget: flexbox, inline SVG and canvas.</string>
+    <string name="widget_image_desc">Widget render preview</string>
+</resources>

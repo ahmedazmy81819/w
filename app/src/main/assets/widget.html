@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0D1117; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #F0F6FC;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .badge {
+    flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px;
+    background: #161B22; border: 1px solid #30363D;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .brand { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+  .sub { font-size: 11px; color: #8B949E; }
+  .counter {
+    flex: 0 0 auto;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 20px; font-weight: 700; color: #58A6FF;
+  }
+  .mid { flex: 1 1 auto; display: flex; gap: 10px; align-items: stretch; min-height: 0; }
+  .card {
+    flex: 1 1 0; background: #161B22; border: 1px solid #30363D; border-radius: 12px;
+    padding: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  }
+  .label { font-size: 10px; color: #8B949E; text-transform: uppercase; letter-spacing: 0.8px; }
+  canvas { width: 100%; flex: 1 1 auto; display: block; }
+  .foot { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: #8B949E; }
+  .pill { display: flex; align-items: center; gap: 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #3FB950; display: inline-block; }
+  .dot.c2 { background: #58A6FF; }
+  .dot.c3 { background: #D29922; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="badge">
+      <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="none" stroke="#58A6FF" stroke-width="1.6"/>
+        <path d="M13 4 L7 13 H11.5 L10.5 20 L17 10.5 H12.5 Z" fill="#3FB950"/>
+      </svg>
+    </div>
+    <div class="titles">
+      <div class="brand" id="brand">CodeWidget Studio</div>
+      <div class="sub" id="subtitle">Phase 0 prototype</div>
+    </div>
+    <div class="counter" id="counter">#0</div>
+  </div>
+  <div class="mid">
+    <div class="card">
+      <div class="label">SVG + flex</div>
+      <svg viewBox="0 0 120 80" style="width:100%;flex:1 1 auto">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#58A6FF"/>
+            <stop offset="1" stop-color="#3FB950"/>
+          </linearGradient>
+        </defs>
+        <rect x="6" y="6" width="108" height="68" rx="10" fill="#0D1117" stroke="#30363D"/>
+        <polyline points="16,58 36,38 52,48 72,22 90,34 104,18" fill="none"
+          stroke="url(#g)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="104" cy="18" r="5" fill="#F0F6FC"/>
+      </svg>
+    </div>
+    <div class="card">
+      <div class="label">Canvas</div>
+      <canvas id="chart" width="240" height="140"></canvas>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="pill"><span class="dot"></span>flexbox</span>
+    <span class="pill"><span class="dot c2"></span>inline SVG</span>
+    <span class="pill"><span class="dot c3"></span>canvas</span>
+    <span id="stamp">boot</span>
+  </div>
+  <script>
+  (function () {
+    var snap = window.__CWS_SNAPSHOT__ || { renderId: 0, brand: 'CodeWidget Studio', subtitle: 'Phase 0 prototype', stamp: '0' };
+    document.getElementById('brand').textContent = snap.brand;
+    document.getElementById('subtitle').textContent = snap.subtitle;
+    document.getElementById('counter').textContent = '#' + snap.renderId;
+    document.getElementById('stamp').textContent = 'stamp ' + snap.stamp;
+    var c = document.getElementById('chart');
+    var ctx = c.getContext('2d');
+    var W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    var bars = 7;
+    for (var i = 0; i < bars; i++) {
+      var t = (i + 1) / bars;
+      var h = 16 + t * 84 + ((snap.renderId + i) % 5) * 4;
+      var x = 12 + i * ((W - 24) / bars);
+      var bw = (W - 24) / bars - 6;
+      var grad = ctx.createLinearGradient(0, H - h, 0, H);
+      grad.addColorStop(0, '#58A6FF');
+      grad.addColorStop(1, '#3FB950');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, H - h, bw, h);
+    }
+    ctx.strokeStyle = '#30363D';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(8, H - 0.5);
+    ctx.lineTo(W - 8, H - 0.5);
+    ctx.stroke();
+    if (window.WidgetAPI && typeof window.WidgetAPI.ready === 'function') {
+      window.WidgetAPI.ready();
+    }
+  })();
+  </script>
+</body>
+</html>

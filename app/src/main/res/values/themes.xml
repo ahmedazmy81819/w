@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CWS" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/cws_background</item>
+        <item name="android:statusBarColor">@color/cws_background</item>
+        <item name="android:navigationBarColor">@color/cws_background</item>
+        <item name="android:colorAccent">@color/cws_primary</item>
+        <item name="android:textColorPrimary">@color/cws_text</item>
+    </style>
+</resources>
