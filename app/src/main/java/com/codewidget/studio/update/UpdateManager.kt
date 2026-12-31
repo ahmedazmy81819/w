@@ -45,6 +45,8 @@ object UpdateManager {
     private const val CHANNEL_ID = "cws_updates"
     private const val NOTIFICATION_ID = 2001
     private const val APK_NAME = "update.apk"
+    private const val MAX_DOWNLOAD_ATTEMPTS = 4
+    private const val MAX_MANIFEST_ATTEMPTS = 3
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -54,7 +56,7 @@ object UpdateManager {
     suspend fun checkAndDownload(context: Context): UpdateStatus = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         try {
-            val manifest = fetchManifest()
+            val manifest = fetchManifestWithFallback()
             if (!manifest.isNewerThan(BuildConfig.VERSION_CODE)) {
                 apkFile(app).delete()
                 val status = UpdateStatus(
@@ -80,13 +82,13 @@ object UpdateManager {
             val target = apkFile(app)
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, "$APK_NAME.part")
-            part.delete()
-            download(manifest.apkUrl, part)
+            downloadWithRetry(app, apkUrls(manifest.apkUrl), part, manifest)
+            val actual = sha256(part)
             if (manifest.sha256.isNotBlank() &&
-                !sha256(part).equals(manifest.sha256, ignoreCase = true)
+                !actual.equals(manifest.sha256, ignoreCase = true)
             ) {
                 part.delete()
-                error("checksum mismatch")
+                error("checksum mismatch (got $actual, expected ${manifest.sha256})")
             }
             if (target.exists()) target.delete()
             if (!part.renameTo(target)) {
@@ -108,7 +110,7 @@ object UpdateManager {
                 UpdateState.ERROR,
                 0,
                 "",
-                "Update check failed: ${t.javaClass.simpleName}: ${t.message ?: "no message"}",
+                "Update check failed: ${describe(t)}",
             )
             setStatus(app, status)
             status
@@ -156,12 +158,63 @@ object UpdateManager {
             .apply()
     }
 
-    private fun fetchManifest(): UpdateManifest {
-        val url = URL("$MANIFEST_URL?t=${System.currentTimeMillis() / 60_000}")
-        val connection = url.openConnection() as HttpURLConnection
+    private fun describe(t: Throwable): String {
+        val parts = mutableListOf<String>()
+        var current: Throwable? = t
+        var depth = 0
+        while (current != null && depth < 4) {
+            val text = "${current.javaClass.simpleName}: ${current.message ?: "no message"}"
+            if (parts.none { it == text }) parts.add(text)
+            current = current.cause
+            depth++
+        }
+        return parts.joinToString(" <- ")
+    }
+
+    private fun manifestUrls(): List<String> {
+        val stamp = System.currentTimeMillis() / 60_000
+        val base = listOf(
+            MANIFEST_URL,
+            "https://github.com/ahmedazmy81819/w/raw/refs/heads/main/update.json",
+            "https://cdn.jsdelivr.net/gh/ahmedazmy81819/w@main/update.json",
+        )
+        return base.map { "$it?t=$stamp" }
+    }
+
+    /** APK candidates: the manifest URL plus a GitHub web mirror of the same file. */
+    private fun apkUrls(apkUrl: String): List<String> {
+        val urls = mutableListOf(apkUrl)
+        val prefix = "https://raw.githubusercontent.com/ahmedazmy81819/w/main/"
+        if (apkUrl.startsWith(prefix)) {
+            val name = apkUrl.removePrefix(prefix)
+            urls.add("https://github.com/ahmedazmy81819/w/raw/refs/heads/main/$name")
+        }
+        return urls
+    }
+
+    private fun fetchManifestWithFallback(): UpdateManifest {
+        val errors = mutableListOf<String>()
+        for (url in manifestUrls()) {
+            var attempt = 1
+            while (attempt <= MAX_MANIFEST_ATTEMPTS) {
+                try {
+                    return fetchManifest(url)
+                } catch (t: Throwable) {
+                    if (attempt == MAX_MANIFEST_ATTEMPTS) {
+                        errors.add("$url -> ${describe(t)}")
+                    }
+                }
+                attempt++
+            }
+        }
+        error("all manifest URLs failed: ${errors.joinToString(" | ")}")
+    }
+
+    private fun fetchManifest(url: String): UpdateManifest {
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 15_000
-            connection.readTimeout = 15_000
+            connection.readTimeout = 20_000
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Cache-Control", "no-cache")
@@ -177,23 +230,108 @@ object UpdateManager {
         }
     }
 
-    private fun download(url: String, target: File) {
+    /**
+     * Downloads the APK to [part]. The partial file is kept between attempts
+     * and resumed with a Range request, so a dropped connection does not
+     * restart the whole 35 MB download.
+     */
+    private fun downloadWithRetry(
+        context: Context,
+        urls: List<String>,
+        part: File,
+        manifest: UpdateManifest,
+    ) {
+        val errors = mutableListOf<String>()
+        for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+            for (url in urls) {
+                try {
+                    downloadAttempt(context, url, part, manifest)
+                    return
+                } catch (t: Throwable) {
+                    errors.add("try $attempt $url -> ${describe(t)}")
+                }
+            }
+        }
+        part.delete()
+        error("download failed: ${errors.takeLast(3).joinToString(" | ")}")
+    }
+
+    private fun downloadAttempt(
+        context: Context,
+        url: String,
+        part: File,
+        manifest: UpdateManifest,
+    ) {
+        var existing = if (part.exists()) part.length() else 0L
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 15_000
+            connection.connectTimeout = 20_000
             connection.readTimeout = 30_000
             connection.instanceFollowRedirects = true
-            if (connection.responseCode != 200) {
-                error("download HTTP ${connection.responseCode}")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            if (existing > 0) {
+                connection.setRequestProperty("Range", "bytes=$existing-")
             }
+            val code = connection.responseCode
+            if (code != 200 && code != 206) {
+                error("download HTTP $code")
+            }
+            if (code == 200) {
+                // Server sent the whole file from byte 0.
+                existing = 0
+                part.delete()
+            }
+            val length = connection.contentLengthLong
+            val total = when {
+                code == 206 -> connection.getHeaderField("Content-Range")
+                    ?.substringAfterLast('/')
+                    ?.toLongOrNull()
+                    ?: (if (length > 0) existing + length else 0L)
+                else -> if (length > 0) length else 0L
+            }
+            var written = existing
+            var lastReport = 0L
             connection.inputStream.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+                java.io.FileOutputStream(part, existing > 0).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport > 700) {
+                            lastReport = now
+                            setStatus(
+                                context,
+                                UpdateStatus(
+                                    UpdateState.DOWNLOADING,
+                                    manifest.versionCode,
+                                    manifest.versionName,
+                                    "Downloading ${manifest.versionName} " +
+                                        progressText(written, total),
+                                ),
+                            )
+                        }
+                    }
+                }
             }
+            if (total > 0 && written != total) {
+                error("short download $written/$total bytes")
+            }
+            if (written <= 0) error("empty download")
         } finally {
             connection.disconnect()
         }
-        if (target.length() <= 0L) error("empty download")
     }
+
+    private fun progressText(written: Long, total: Long): String {
+        if (total <= 0) return "${mb(written)} MB"
+        val percent = (written * 100 / total).toInt()
+        return "$percent% (${mb(written)}/${mb(total)} MB)"
+    }
+
+    private fun mb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f", bytes / 1048576.0)
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")

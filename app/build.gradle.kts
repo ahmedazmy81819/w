@@ -18,8 +18,8 @@ android {
         applicationId = "com.codewidget.studio"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.1.0-phase0.3"
+        versionCode = 5
+        versionName = "0.1.0-phase0.4"
     }
 
     buildTypes {
